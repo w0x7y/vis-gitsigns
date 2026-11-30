@@ -51,7 +51,7 @@ without `#rrggbb` colors and `base`, tints stay solid named colors
 
 ### patched vis
 
-stock vis can only restyle cells, so `sign` paints the bar as a whole colored cell and the blame stays off. [`patches/text_pos.patch`](patches/text_pos.patch) adds `win:text_pos(id, x, y, text)` to vis, the text version of `win:style_pos`: it draws text over the window, keeping each cell's background unless the style sets one. with it the plugin draws gitsigns.nvim's own `┃` and `▁`, and the blame. it applies to vis `bfef30a` (the arch `0.9.r538` package). on arch, [vis-plugins' `pkgbuild/`](https://github.com/w0x7y/vis-plugins/tree/main/pkgbuild) builds it as a package that replaces `vis`; elsewhere:
+stock vis can only restyle cells, so `sign` paints the bar as a whole colored cell and the blame stays off. [`patches/text_pos.patch`](patches/text_pos.patch) adds `win:text_pos(id, x, y, text)` to vis, the text version of `win:style_pos`: it draws text over the window, keeping each cell's background unless the style sets one. with it the plugin draws gitsigns.nvim's own `┃` and `▁`, and the blame. it applies to vis `bfef30a` (the arch `0.9.r538` package). on arch, [vis-plugins-w0x7y's `pkgbuild/`](https://github.com/w0x7y/vis-plugins-w0x7y/tree/main/pkgbuild) builds it as a package that replaces `vis`; elsewhere:
 
 ```sh
 git clone https://github.com/martanne/vis && cd vis
