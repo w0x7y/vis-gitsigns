@@ -2,6 +2,10 @@
 
 git signs for [vis](https://github.com/martanne/vis): marks lines added, changed or removed since the git index, updated as you type
 
+![the sign display: bars before the line numbers for new, changed and removed lines, and the cursor line's blame](screenshots/sign.png)
+
+the `sign` display on a patched vis: two new lines (green), a changed line (blue), a removed line (the red `▁` on the line above it), and the cursor line's blame
+
 ### install
 
 needs vis `0.9` or later and `git`
@@ -24,6 +28,10 @@ require("plugins/vis-gitsigns")
 ~ `sign` widens the number column by two cells through vis' `numberwidth`, which the plugin then owns\
 ~ the index is read on open and save, so a `git add` from a shell shows up after the next save\
 ~ with `blame = true`, the cursor line's last commit after its end (`author, 5 days ago - summary`), like gitsigns.nvim's `current_line_blame`. git blames the buffer as it is, in the background, in normal mode. needs the patched vis below
+
+![the same edits in the sign, number, bar and background displays](screenshots/displays.png)
+
+the same edits in each display, `bar` and `background` at the default `opacity` of 0.35
 
 ### config
 
