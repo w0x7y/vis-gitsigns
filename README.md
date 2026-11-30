@@ -22,7 +22,8 @@ require("plugins/vis-gitsigns")
 ~ added lines are green, changed lines blue, and the line above removed lines red\
 ~ four display styles, switchable at runtime with `:set gitsigns <display>`: `number` (colored line number), `bar` (tinted gap before the text), `background` (tinted block behind the number) and `sign` (a colored cell and a `shade` cell before the number, like gitsigns.nvim on a shaded sign column; removed lines get an underline)\
 ~ `sign` widens the number column by two cells through vis' `numberwidth`, which the plugin then owns\
-~ the index is read on open and save, so a `git add` from a shell shows up after the next save
+~ the index is read on open and save, so a `git add` from a shell shows up after the next save\
+~ with `blame = true`, the cursor line's last commit after its end (`author, 5 days ago - summary`), like gitsigns.nvim's `current_line_blame`. git blames the buffer as it is, in the background, in normal mode. needs the patched vis below
 
 ### config
 
@@ -33,13 +34,16 @@ gitsigns.opacity = 0.1          -- 0 to 1, how much of the color a tint keeps (d
 gitsigns.base = "#23272e"       -- background #rrggbb tints fade into
 gitsigns.colors = { add = "#9ad8ac", change = "#7aa4e4", removed = "#d98a9c" }
 gitsigns.shade = "#2b3038"      -- the sign display's cell after the bar, one shade above the editor
+gitsigns.blame = true           -- the cursor line's blame (default false)
+gitsigns.blame_style = "fore:#6b768c,italics"
+gitsigns.blame_after = nil      -- function(win, line): cells other text takes after that line's end
 ```
 
 without `#rrggbb` colors and `base`, tints stay solid named colors
 
-### a thin bar
+### patched vis
 
-stock vis can only restyle cells, so `sign` paints the bar as a whole colored cell. [`patches/text_pos.patch`](patches/text_pos.patch) adds `win:text_pos(id, x, y, text)` to vis, the text version of `win:style_pos`, and with it the plugin draws gitsigns.nvim's own `┃` and `▁`. it applies to vis `bfef30a` (the arch `0.9.r538` package):
+stock vis can only restyle cells, so `sign` paints the bar as a whole colored cell and the blame stays off. [`patches/text_pos.patch`](patches/text_pos.patch) adds `win:text_pos(id, x, y, text)` to vis, the text version of `win:style_pos`: it draws text over the window, keeping each cell's background unless the style sets one. with it the plugin draws gitsigns.nvim's own `┃` and `▁`, and the blame. it applies to vis `bfef30a` (the arch `0.9.r538` package). on arch, [vis-plugins' `pkgbuild/`](https://github.com/w0x7y/vis-plugins/tree/main/pkgbuild) builds it as a package that replaces `vis`; elsewhere:
 
 ```sh
 git clone https://github.com/martanne/vis && cd vis
