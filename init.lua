@@ -19,9 +19,10 @@ M.displays = {
   background = "fore:{text},bold,back:{tint}", -- behind the number
   sign = "back:{color}", -- a bar and a shaded cell before the number, like gitsigns.nvim
   inline = "back:{color}", -- a bar before the number, which sits on the shade
+  inside = "back:{color}", -- the number on the shade, a bar in the gap after it: no wider
 }
 M.colors = { add = "green", change = "blue", removed = "red" } -- removed marks the line above
-M.shade = nil -- the sign and inline displays' shade, as #rrggbb: the theme sets it
+M.shade = nil -- the sign, inline and inside displays' shade, as #rrggbb: the theme sets it
 M.opacity = 0.35 -- how much of the color a tint keeps, 0 to 1
 M.base = nil -- the background tints fade into, as #rrggbb: the theme sets it
 M.max_size = 1024 * 1024 -- bigger files get no signs
@@ -345,7 +346,7 @@ end
 
 vis:option_register("gitsigns", "string", function(display)
   if not M.displays[display] then
-    vis:info("gitsigns: number, bar, background, sign or inline")
+    vis:info("gitsigns: number, bar, background, sign, inline or inside")
     return false
   end
   M.display = display
@@ -353,7 +354,7 @@ vis:option_register("gitsigns", "string", function(display)
     reserve(win, signs(win.file))
   end
   return true
-end, "Git signs display: number, bar, background, sign or inline")
+end, "Git signs display: number, bar, background, sign, inline or inside")
 
 -- Styles cells x to last (or just x) of the rows in one style, drawing text in
 -- them if given: that needs a vis with patches/text_pos.patch
@@ -469,6 +470,27 @@ vis.events.subscribe(vis.events.UI_DRAW, function()
             if M.shade then
               paint(win, "back:" .. M.shade, list, 1, sidebar - 2)
             end
+          end
+        end
+      elseif display == "inside" then -- the number on the shade, the bar in the gap after it
+        local shade = M.shade and ",back:" .. M.shade or ""
+        for kind, list in pairs(rows) do
+          local color = M.colors[kind]
+          if M.shade then
+            paint(win, "back:" .. M.shade, list, 0, sidebar - 2)
+          end
+          if kind == "removed" then
+            define_style(win, STYLE, "fore:" .. color .. ",underlined" .. shade)
+            for _, y in ipairs(list) do
+              for col = 0, sidebar - 2 - digits[y] do
+                win:style_pos(STYLE, col, y)
+              end
+              win:style_pos(STYLE, sidebar - 1, y)
+            end
+          elseif win.text_pos then
+            paint(win, "fore:" .. color .. shade, list, sidebar - 1, sidebar - 1, "▎")
+          else
+            paint(win, "back:" .. color, list, sidebar - 1)
           end
         end
       else
