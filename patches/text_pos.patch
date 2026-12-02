@@ -1,17 +1,13 @@
 diff --git a/ui-terminal.c b/ui-terminal.c
-index 6c9a54f..b6719d5 100644
+index 6c9a54fb..507078f1 100644
 --- a/ui-terminal.c
 +++ b/ui-terminal.c
-@@ -296,35 +296,100 @@ vis_ui_window_style_set_pos(Win *win, int x, int y, u16 style_id)
+@@ -296,35 +296,93 @@ vis_ui_window_style_set_pos(Win *win, int x, int y, u16 style_id)
  	return result;
  }
  
 -VIS_INTERNAL void
 -ui_draw_string(Ui *tui, int x, int y, const char *str, uint16_t style_id)
-+/* Draws text from x up to (not including) end, merging style_id over each
-+ * cell's existing style when keep is true (or UI_STYLE_DEFAULT otherwise).
-+ * Handles wide (width 2), combining (width 0), and control characters, and
-+ * repairs any split wide characters at the left/right edges of the span. */
 +static void
 +draw_string_until(Ui *tui, int x, int y, int min_x, int end, str8 str, u16 style_id, bool keep)
  {
@@ -42,7 +38,6 @@ index 6c9a54f..b6719d5 100644
 +	while (str.length > 0) {
 +		VisCell cell = vis_cell_from_string(&str);
 +		if VisCellInvalid(cell) {
-+			/* Trailing truncated UTF-8 sequence at end of string: replace with U+FFFD */
 +			cell = (VisCell){.data = {0xEF, 0xBF, 0xBD}, .data_length = 3, .width = 1};
 +			str.length = 0;
 +		} else if (cell.file_byte_count == 1 && (cell.data[0] < 0x20 || cell.data[0] == 0x7f)) {
@@ -72,7 +67,6 @@ index 6c9a54f..b6719d5 100644
  
 -		length = MIN(length, (s64)countof(data->data));
 -		memory_copy(data->data, (void *)str, length);
-+		/* If we start on the trailing half of a wide cell, clear its lead half. */
 +		if (!wrote && x > min_x && row_cells[x].width == 0 && row_cells[x - 1].width == 2)
 +			row_cells[x - 1] = space;
 +
@@ -98,7 +92,6 @@ index 6c9a54f..b6719d5 100644
 +		x        += cell.width;
  	}
 +
-+	/* If we overwrote the lead half of a wide cell, clear its orphaned trailing half. */
 +	if (wrote && x < end && row_cells[x].width == 0)
 +		row_cells[x] = space;
 +}
@@ -120,7 +113,7 @@ index 6c9a54f..b6719d5 100644
  
  VIS_INTERNAL uint8_t
 diff --git a/ui.h b/ui.h
-index 44764df..7549b4a 100644
+index 44764dfa..7549b4a0 100644
 --- a/ui.h
 +++ b/ui.h
 @@ -187,6 +187,7 @@ VIS_INTERNAL bool vis_ui_getkey(Vis *, TermKeyKey *);
@@ -132,7 +125,7 @@ index 44764df..7549b4a 100644
  VIS_INTERNAL void ui_window_options_set(Win *win, enum UiOption options);
  VIS_INTERNAL void ui_window_status(Vis *vis, Win *win, const char *status);
 diff --git a/vis-lua.c b/vis-lua.c
-index c0e774d..8ba037a 100644
+index c0e774d9..f7db81fe 100644
 --- a/vis-lua.c
 +++ b/vis-lua.c
 @@ -2136,6 +2136,7 @@ vis_lua_window_style(lua_State *L)
@@ -143,32 +136,25 @@ index c0e774d..8ba037a 100644
   * @usage
   * win:style_pos(win.STYLE_COLOR_COLUMN, 0, win.height - 1)
   * -- Styles the first character of the status bar (or the last line, if disabled)
-@@ -2152,6 +2153,46 @@ vis_lua_window_style_pos(lua_State *L)
+@@ -2152,6 +2153,39 @@ vis_lua_window_style_pos(lua_State *L)
  	return 1;
  }
  
 +/***
-+ * Draw text at the given coordinates, relative to this window.
++ * Draw UTF-8 text at the given coordinates, relative to this window.
 + *
-+ * Like @{style_pos}, this writes directly to the UI cell buffer independent of
-+ * the file buffer, so it can draw over UI elements (such as the gutter) or
-+ * render virtual text and overlays. Cells are cleared on the next redraw, so
-+ * call this from the `UI_DRAW` event. The style is merged over each cell's
-+ * existing style (so an underlying cursor-line or selection background stays
-+ * unless the style overrides it). Double-width and combining characters follow
-+ * `wcwidth`, control bytes are rendered as `^X`, and drawing stops at the
-+ * window's right edge without splitting wide characters.
++ * Like @{style_pos}, independent of the file buffer and cleared on redraw;
++ * call from `UI_DRAW`. Merges style over existing cells and clips at the
++ * window edge.
 + * @function text_pos
 + * @tparam int id display style registered with @{style_define}
 + * @tparam int x 0-based x coordinate within Win, where (0,0) is the top left corner
 + * @tparam int y See above
-+ * @tparam string text the UTF-8 text to draw
++ * @tparam string text UTF-8 text to draw
 + * @treturn bool false if the starting coordinates are outside the window's dimensions
 + * @see style_pos
-+ * @see ui_draw
 + * @usage
 + * win:text_pos(win.STYLE_LINENUMBER, 0, 0, "┃")
-+ * -- Draws a bar in the first cell of the first row's gutter
 + */
 +VIS_INTERNAL int
 +vis_lua_window_text_pos(lua_State *L)
@@ -190,7 +176,7 @@ index c0e774d..8ba037a 100644
  /***
   * Set window status line.
   *
-@@ -2239,6 +2280,7 @@ static const struct luaL_Reg window_funcs[] = {
+@@ -2239,6 +2273,7 @@ static const struct luaL_Reg window_funcs[] = {
  	{ "unmap", window_unmap },
  	{ "style", vis_lua_window_style },
  	{ "style_pos", vis_lua_window_style_pos },
@@ -198,7 +184,7 @@ index c0e774d..8ba037a 100644
  	{ "status", window_status },
  	{ "draw", window_draw },
  	{ "close", window_close },
-@@ -3778,11 +3820,13 @@ void vis_lua_process_response(Vis *vis, const char *name, char *buffer, size_t l
+@@ -3778,11 +3813,13 @@ void vis_lua_process_response(Vis *vis, const char *name, char *buffer, size_t l
  
  /***
   * Emitted immediately before the UI is drawn to the screen.
