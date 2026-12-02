@@ -17,12 +17,8 @@ M.displays = {
   number = "fore:{color},bold", -- the number
   bar = "back:{tint}", -- the gap before the text
   background = "fore:{text},bold,back:{tint}", -- behind the number
-  sign = "back:{color}", -- a bar and a shaded cell before the number, like gitsigns.nvim
-  inline = "back:{color}", -- a bar before the number, which sits on the shade
-  inside = "back:{color}", -- the number on the shade, a bar in the gap after it: no wider
 }
 M.colors = { add = "green", change = "blue", removed = "red" } -- removed marks the line above
-M.shade = nil -- the sign, inline and inside displays' shade, as #rrggbb: the theme sets it
 M.opacity = 0.35 -- how much of the color a tint keeps, 0 to 1
 M.base = nil -- the background tints fade into, as #rrggbb: the theme sets it
 M.max_size = 1024 * 1024 -- bigger files get no signs
@@ -205,22 +201,7 @@ local function signs(file)
   return st
 end
 
--- The sign display needs two blank cells before the longest number, inline one, and vis
--- right-aligns numbers in at least numberwidth cells: 0 hands it back to vis.
--- shortcut: owns numberwidth, so a :set numberwidth is undone; track ours if one is wanted
-local function reserve(win, st)
-  local extra = ({ sign = 3, inline = 2 })[M.display]
-  local want = (st and extra) and #tostring(#st.lines) + extra or 0
-  if win.options.numberwidth ~= want then
-    win.options.numberwidth = want
-  end
-  return want
-end
-
 vis.events.subscribe(vis.events.FILE_OPEN, load_base)
-vis.events.subscribe(vis.events.WIN_OPEN, function(win) -- before the first draw
-  reserve(win, signs(win.file))
-end)
 vis.events.subscribe(vis.events.FILE_SAVE_POST, load_base)
 vis.events.subscribe(vis.events.FILE_CLOSE, function(file)
   if file.path then
@@ -346,28 +327,20 @@ end
 
 vis:option_register("gitsigns", "string", function(display)
   if not M.displays[display] then
-    vis:info("gitsigns: number, bar, background, sign, inline or inside")
+    vis:info("gitsigns: number, bar or background")
     return false
   end
   M.display = display
-  for win in vis:windows() do
-    reserve(win, signs(win.file))
-  end
   return true
-end, "Git signs display: number, bar, background, sign, inline or inside")
+end, "Git signs display: number, bar or background")
 
--- Styles cells x to last (or just x) of the rows in one style, drawing text in
--- them if given: that needs a vis with patches/text_pos.patch
-local function paint(win, spec, rows, x, last, text)
+-- Styles cells x to last of the rows in one style
+local function paint(win, spec, rows, x, last)
   if #rows > 0 then
     define_style(win, STYLE, spec)
     for _, y in ipairs(rows) do
-      for col = x, last or x do
-        if text then
-          win:text_pos(STYLE, col, y, text)
-        else
-          win:style_pos(STYLE, col, y)
-        end
+      for col = x, last do
+        win:style_pos(STYLE, col, y)
       end
     end
   end
@@ -398,19 +371,16 @@ vis.events.subscribe(vis.events.UI_DRAW, function()
   local display = M.displays[M.display] and M.display or "number"
   for win in vis:windows() do
     local st = signs(win.file)
-    local reserved = reserve(win, st) -- takes effect next draw if the line count grew a digit
     local viewport = win.viewport
     local sidebar = win.width - viewport.width
     -- the cursor line, while the blame shows: normal mode in the focused window
     local cursor = M.blame and win.text_pos and win == vis.win and vis.mode == vis.modes.NORMAL and win.selection.line
-    if st and sidebar >= reserved then
+    if st then
       local first, last = 0, sidebar - 2 -- the number; the gap is the last cell
       if display == "bar" then
         first, last = sidebar - 1, sidebar - 1
       end
       local rows = { add = {}, change = {}, removed = {} } -- by kind, the rows to color
-      local digits = {} -- by removed row: how many cells its number takes
-      local here, relative = win.selection.line, win.options.relativenumbers
       local tabwidth = win.options.tabwidth or 8
       local row = 0
       for line = viewport.lines.start, viewport.lines.finish do
@@ -420,9 +390,6 @@ vis.events.subscribe(vis.events.UI_DRAW, function()
         local kind = st.removed[line] and "removed" or st.marks[line]
         if kind then
           table.insert(rows[kind], row)
-          if kind == "removed" then -- vis shows the cursor line's own number, others' distance
-            digits[row] = #tostring(relative and line ~= here and math.abs(line - here) or line)
-          end
         end
         local cells = width(st.lines[line] or "", tabwidth)
         if line == cursor then
@@ -430,70 +397,7 @@ vis.events.subscribe(vis.events.UI_DRAW, function()
         end
         row = row + 1 + math.floor(cells / viewport.width)
       end
-      if sidebar <= 1 then -- no line numbers: no signs
-      elseif display == "sign" then -- cell 0 the bar, cell 1 the shade
-        local shade = M.shade and ",back:" .. M.shade or ""
-        for kind, list in pairs(rows) do
-          local color = M.colors[kind]
-          if win.text_pos then -- gitsigns.nvim's own glyphs
-            paint(win, "fore:" .. color .. shade, list, 0, 0, kind == "removed" and "▁" or "┃")
-          elseif kind == "removed" then -- an underlined space, as its ▁
-            paint(win, "fore:" .. color .. ",underlined" .. shade, list, 0)
-          else
-            paint(win, "back:" .. color, list, 0)
-          end
-          if M.shade then
-            paint(win, "back:" .. M.shade, list, 1)
-          end
-        end
-      elseif display == "inline" then -- cell 0 the bar, the number on the shade
-        local shade = M.shade and ",back:" .. M.shade or ""
-        for kind, list in pairs(rows) do
-          local color = M.colors[kind]
-          if kind == "removed" then -- a line under the cells before the number, between two lines
-            if M.shade then
-              paint(win, "back:" .. M.shade, list, 1, sidebar - 2)
-            end
-            -- not under the digits: terminals underline in the text's color, which would turn them red
-            define_style(win, STYLE, "fore:" .. color .. ",underlined" .. shade)
-            for _, y in ipairs(list) do
-              for col = 0, sidebar - 2 - digits[y] do
-                win:style_pos(STYLE, col, y)
-              end
-            end
-          else
-            if win.text_pos then
-              paint(win, "fore:" .. color .. shade, list, 0, 0, "▎")
-            else
-              paint(win, "back:" .. color, list, 0)
-            end
-            if M.shade then
-              paint(win, "back:" .. M.shade, list, 1, sidebar - 2)
-            end
-          end
-        end
-      elseif display == "inside" then -- the number on the shade, the bar in the gap after it
-        local shade = M.shade and ",back:" .. M.shade or ""
-        for kind, list in pairs(rows) do
-          local color = M.colors[kind]
-          if M.shade then
-            paint(win, "back:" .. M.shade, list, 0, sidebar - 2)
-          end
-          if kind == "removed" then
-            define_style(win, STYLE, "fore:" .. color .. ",underlined" .. shade)
-            for _, y in ipairs(list) do
-              for col = 0, sidebar - 2 - digits[y] do
-                win:style_pos(STYLE, col, y)
-              end
-              win:style_pos(STYLE, sidebar - 1, y)
-            end
-          elseif win.text_pos then
-            paint(win, "fore:" .. color .. shade, list, sidebar - 1, sidebar - 1, "▎")
-          else
-            paint(win, "back:" .. color, list, sidebar - 1)
-          end
-        end
-      else
+      if sidebar > 1 then -- no line numbers: no signs
         for kind, list in pairs(rows) do
           paint(win, style_for(M.displays[display], M.colors[kind]), list, first, last)
         end
